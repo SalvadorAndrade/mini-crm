@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/SalvadorAndrade/mini-crm/integrations/n8n/schemas/openai-insights.schema.json",
+  "title": "Commercial extraction from a Crisp conversation (OpenAI structured output)",
+  "description": "Strict JSON Schema for the OpenAI node of «Datos CRM» (response_format json_schema, strict: true). Every property is required and nullable, so unknown data is null instead of invented. Mirrors src/integrations/crisp-insights.ts. No maxLength: strict mode does not accept it; the CRM cuts text to 500/2000 characters. The workflow embeds this schema without $schema, $id, title and description.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["company", "business_activity", "need", "service_interest", "estimated_volume", "summary", "missing_info", "interest_level"],
+  "$defs": {
+    "basis": { "enum": ["explicit", "inferred", null], "description": "explicit: the visitor said it; inferred: deduced from the conversation. null when value is null." },
+    "fact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value", "basis"],
+      "properties": { "value": { "type": ["string", "null"] }, "basis": { "$ref": "#/$defs/basis" } }
+    }
+  },
+  "properties": {
+    "company": { "$ref": "#/$defs/fact" },
+    "business_activity": { "$ref": "#/$defs/fact" },
+    "need": { "$ref": "#/$defs/fact" },
+    "service_interest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value", "basis"],
+      "properties": { "value": { "enum": ["sms", "whatsapp", "email", "voz", "otro", null] }, "basis": { "$ref": "#/$defs/basis" } }
+    },
+    "estimated_volume": { "$ref": "#/$defs/fact" },
+    "summary": { "type": ["string", "null"] },
+    "missing_info": {
+      "type": "array",
+      "items": { "enum": ["company", "business_activity", "need", "service_interest", "estimated_volume", "email", "phone"] }
+    },
+    "interest_level": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value", "reason"],
+      "properties": {
+        "value": { "enum": ["alto", "medio", "bajo", null], "description": "alto: explicit need AND (volume, date/term, or asks for price/plan/sign-up/payment). medio: explicit need or service, no volume nor term. bajo: general information only, refusal or «later». null: fewer than 2 visitor messages or no commercial content." },
+        "reason": { "type": ["string", "null"] }
+      }
+    }
+  }
+}

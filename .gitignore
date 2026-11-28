@@ -1,0 +1,46 @@
+# dependencies
+node_modules/
+
+# next.js
+.next/
+out/
+next-env.d.ts
+*.tsbuildinfo
+
+# testing
+coverage/
+playwright-report/
+test-results/
+blob-report/
+.vitest/
+playwright/.cache/
+
+# env — never commit real values; only .env.example is tracked
+.env
+.env.*
+!.env.example
+
+# os / editor
+.DS_Store
+*.log
+.vercel
+
+# historical Cloudflare/OpenNext build output and local Miniflare state (SQLite)
+.open-next/
+.wrangler/
+.dev.vars
+.dev.vars.*
+
+# local Claude Code settings (permissions, never shared)
+.claude/settings.local.json
+
+# local auth E2E state
+.e2e/
+
+# database backups (scripts/backup.sh): real data, never committed
+backups/
+*.dump
+*.dump.sha256
+
+# n8n exports with pinned data from real executions: kept locally, never committed (integrations/n8n/README.md §5)
+integrations/n8n/history/*/2026-11-04-original.json

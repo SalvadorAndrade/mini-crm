@@ -1,0 +1,120 @@
+{
+  "name": "CRM - Pruebas | Demo Signup",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "### CRM - Pruebas | Demo Signup (solo pruebas; versionado en integrations/n8n/test/)\nDemostración integral (README §6.4): envía UN evento sintético, configurado con `ENSAYO_KEY` y `CONTACT` (correo, teléfono o ambos, tal como W1 los registró) a «CRM - Signup → CRM» con *Execute Sub-workflow*, uno por uno; «Resumen» compara el estado esperado con el obtenido. Antes de ejecutarlo: en «Ejecutar CRM - Signup → CRM» sustituye `REEMPLAZAR_CON_EL_ID_DE_CRM_SIGNUP` por el ID del workflow importado. Nunca lo conectes a eventos reales ni pegues datos reales.",
+        "height": 220,
+        "width": 520,
+        "color": 3
+      },
+      "id": "7b2e0c4a-5ad1-4d10-8e10-000000000001",
+      "name": "Nota: simulador",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "7b2e0c4a-5ad1-4d10-8e10-000000000002",
+      "name": "Ejecutar prueba",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// «Datos sintéticos» of CRM - Pruebas | Demo Signup: ONE signup event for the end-to-end demo (README §6.4), shaped like\n// the source signup event (input contract of CRM - Signup → CRM, README §6.1) plus `_simulador`, which W2 ignores.\n// The contact already exists in the CRM, created by W1 from Crisp; this event links it to the synthetic account.\n// Before running, edit only the two constants below:\n// - ENSAYO_KEY: one key per demo, <YYYYMMDD>-<label> (a-z, 0-9, up to 16), never one already assigned to a contact.\n//   The account is syn-n8n-<ENSAYO_KEY>: the same in Demo Compra and in allowed_user_ids of W2 and W3.\n// - CONTACT: email, phone or both, EXACTLY as W1 registered them in the CRM (contact card). A different value does not\n//   link: the CRM would create another contact. fullname and company are optional and only name a new contact.\n// Leave both as shipped in the repository: they fail before sending. Clear the contact data after the demo.\nconst ENSAYO_KEY = \"REEMPLAZAR\";\nconst CONTACT = {\n  fullname: \"\",\n  company: \"\",\n  email: \"\",\n  phone: \"\",\n};\n\nif (!/^\\d{8}-[a-z0-9]{1,16}$/.test(ENSAYO_KEY)) throw new Error(\"ENSAYO_KEY: use <AAAAMMDD>-<etiqueta> (a-z, 0-9, hasta 16)\");\nconst value = (v) => (typeof v === \"string\" && v.trim() ? v.trim() : undefined);\nconst email = value(CONTACT.email);\nconst phone = value(CONTACT.phone);\nif (!email && !phone) throw new Error(\"CONTACT: indica email, phone o ambos, tal como W1 los registró en el CRM\");\nif (email && !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) throw new Error(\"CONTACT.email: formato no válido\");\nif (phone && !/^\\+?[\\d\\s().-]{10,20}$/.test(phone)) throw new Error(\"CONTACT.phone: formato no válido\");\n\nconst ACCOUNT = `syn-n8n-${ENSAYO_KEY}`;\n// Only the fields W2 reads; an empty optional field is left out, not sent as \"\".\nconst item = {\n  user_id: ACCOUNT,\n  fullname: value(CONTACT.fullname),\n  company: value(CONTACT.company),\n  email,\n  phone,\n  sandbox: 0,\n  signed_up_at: new Date().toISOString(), // explicit signup instant: here only, never in W2 (P-06)\n};\nfor (const k of Object.keys(item)) if (item[k] === undefined) delete item[k];\n\nreturn [{ json: { ...item, _simulador: { escenario: \"Demo: alta del contacto de Crisp\", esperado: \"processed\" } } }];\n"
+      },
+      "id": "7b2e0c4a-5ad1-4d10-8e10-000000000003",
+      "name": "Datos sintéticos",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_IMPORTED_CRM_SIGNUP_WORKFLOW_ID",
+          "mode": "id"
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "7b2e0c4a-5ad1-4d10-8e10-000000000004",
+      "name": "Ejecutar CRM - Signup → CRM",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        448,
+        320
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// One row per scenario: expected vs obtained status, without contact data.\nconst sent = $(\"Datos sintéticos\").all();\nreturn $input.all().map((item, i) => {\n  const { escenario = null, esperado = null } = sent[i]?.json._simulador ?? {};\n  const out = item.json;\n  const obtenido = out.status ?? (out.error ? \"error\" : null);\n  return { json: { escenario, esperado, obtenido, ok: obtenido === esperado, reason: out.reason ?? null, attribution: out.attribution ?? null, error: out.error ? String(out.error).slice(0, 200) : null } };\n});\n"
+      },
+      "id": "7b2e0c4a-5ad1-4d10-8e10-000000000005",
+      "name": "Resumen",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        320
+      ]
+    }
+  ],
+  "connections": {
+    "Ejecutar prueba": {
+      "main": [
+        [
+          {
+            "node": "Datos sintéticos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Datos sintéticos": {
+      "main": [
+        [
+          {
+            "node": "Ejecutar CRM - Signup → CRM",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ejecutar CRM - Signup → CRM": {
+      "main": [
+        [
+          {
+            "node": "Resumen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": []
+}

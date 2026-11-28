@@ -1,0 +1,126 @@
+name: ci
+on:
+  # Portfolio copy: manual dispatch only; automated triggers are intentionally absent.
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  # Keep manually requested runs isolated by event and ref.
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Documentation-only changes (scripts/ci-changes.sh) skip the full jobs; a skipped job keeps its name and counts as
+  # passed. Code, dependencies, migrations, versioned SQL, scripts and infrastructure always run everything.
+  # workflow_dispatch has no base commit, so the script answers code=true. The schedule branch below is retained
+  # as historical gate logic; no schedule trigger is configured in this portfolio copy.
+  # changes also carries the repository hygiene checks (formerly the repository-guardrails workflow): one billed minute
+  # instead of two per event. A hygiene failure fails changes, which skips app and compose-smoke for that event.
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # actions:read is retained for the historical nightly gate logic; no scheduled event is configured here.
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check whitespace and conflict markers
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # Whitespace errors introduced by this PR or push; an unknown base (new branch, schedule, manual) checks the last commit.
+          if [[ -z "$BASE" || "$BASE" =~ ^0+$ ]] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then BASE=HEAD^; fi
+          git diff --check "$BASE" HEAD
+          if git grep -n -E '^(<<<<<<< |=======|>>>>>>> )' -- . ':!*.lock'; then
+            echo "Unresolved merge conflict markers detected"
+            exit 1
+          fi
+      - name: Verify project governance files
+        run: |
+          test -s CLAUDE.md
+          test -s docs/planning/sprint-000-supervised-delivery.md
+          test -s docs/architecture/adr-001-deployment-portability.md
+      - id: filter
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          EVENT: ${{ github.event_name }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if [[ "$EVENT" == schedule ]]; then
+            ./scripts/ci-nightly-gate.sh "$GITHUB_SHA" | tee -a "$GITHUB_OUTPUT"
+          else
+            ./scripts/ci-changes.sh "$BASE" | tee -a "$GITHUB_OUTPUT"
+          fi
+
+  app:
+    name: app
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+      # Disposable service database for integration tests; local-only credentials.
+      TEST_DATABASE_URL: postgres://crm:crm_local_only@localhost:5432/crm_test
+      # Placeholders so pages render without a Supabase stack (no session cookie means no Auth request is made).
+      SUPABASE_URL: http://127.0.0.1:54321
+      SUPABASE_PUBLISHABLE_KEY: ci-placeholder-not-a-key
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: crm
+          POSTGRES_PASSWORD: crm_local_only
+          POSTGRES_DB: crm_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U crm -d crm_test"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run test:integration
+      - run: npm run db:check
+      - run: npm run build
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: playwright-report/
+          retention-days: 3
+
+  compose:
+    name: compose-smoke
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compose build, health, migrations, DB readiness and persistence
+        run: ./scripts/compose-smoke.sh
+      - name: Readiness through transaction-mode pgbouncer (DB_PREPARE=false)
+        run: ./scripts/pooler-smoke.sh

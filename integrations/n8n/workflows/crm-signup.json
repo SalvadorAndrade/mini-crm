@@ -1,0 +1,215 @@
+{
+  "name": "CRM - Signup → CRM",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "### CRM - Signup → CRM (versionado en GitHub: integrations/n8n/)\nRecibe el elemento de signup de source signup event (Execute Workflow, sin esperar) y envía a `POST /api/webhooks/signup` solo cuenta, fecha de alta, nombre, correo, teléfono, empresa y `sandbox`. Sin fecha de alta explícita no envía (P-06); un alta `sandbox` tampoco (responde `sandbox`). El CRM decide la idempotencia (`signup:<cuenta>`). Interruptor `enabled` y compuerta `allowed_user_ids` en «Configuración»: sin enviar, responde `disabled` o `skipped`.\nNo editar aquí: cambiar los fuentes del repositorio y reimportar.",
+        "height": 240,
+        "width": 520,
+        "color": 5
+      },
+      "id": "7b2e0c4a-51a1-4d10-8e10-000000000001",
+      "name": "Nota: integración",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "7b2e0c4a-51a1-4d10-8e10-000000000002",
+      "name": "When Executed by Another Workflow",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// «Configuración» of CRM - Signup → CRM. No secrets: the token lives in the Header Auth credential.\nreturn [\n  {\n    json: {\n      crm_webhook_url: \"https://crm.example.test/api/webhooks/signup\",\n      // Field (name or dotted path) of the signup event with the effective signup instant (P-06). The observed payload of\n      // the source signup payload has no effective date: until the source sends one, the event is not sent (D-010-3). Never the execution time.\n      signed_up_at_field: \"signed_up_at\",\n      // Switch (Sprint 014, fail-closed): only true sends; anything else answers status \"disabled\".\n      enabled: false,\n      // Account gate: only these synthetic external_account_id pass; the rest answer status \"skipped\". Empty = deny all.\n      allowed_user_ids: [],\n    },\n  },\n];\n"
+      },
+      "id": "7b2e0c4a-51a1-4d10-8e10-000000000003",
+      "name": "Configuración",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Shared field readers for «CRM - Signup → CRM» and «CRM - Compra → CRM» (prepended by scripts/n8n-build.mjs).\n// Errors name the field, never its value (D-010-8). Nothing here guesses a value the source did not send (D-010-3).\n/* eslint-disable @typescript-eslint/no-unused-vars -- used by the Code node this prelude is prepended to */\nconst missing = [];\nconst fail = (fields) => {\n  throw new Error(`CRM: no se envía el evento; faltan o son inválidos: ${fields.join(\", \")}`);\n};\n// Source signup and purchase events arrive through webhooks: the payload may be the item itself or its body (D-010-2).\nconst origin = (item) => (item && typeof item.body === \"object\" && item.body !== null && !Array.isArray(item.body) ? item.body : item ?? {});\nconst text = (v, max = 200) => {\n  if (typeof v === \"number\" && Number.isFinite(v)) v = String(v);\n  return typeof v === \"string\" && v.trim() ? v.trim().slice(0, max) : null;\n};\nconst id = (v, max = 100) => {\n  const s = text(v, max + 1);\n  return s && s.length <= max ? s : null;\n};\nconst flag = (v) => {\n  if (v === true || v === 1 || v === \"1\" || v === \"true\") return true;\n  if (v === false || v === 0 || v === \"0\" || v === \"false\") return false;\n  return null;\n};\n// ISO-8601 with an explicit zone, or epoch seconds/milliseconds; anything else is treated as absent.\nconst instant = (v) => {\n  let d = null;\n  if (typeof v === \"number\" && Number.isFinite(v) && v > 0) d = new Date(v < 1e11 ? v * 1000 : v);\n  else if (typeof v === \"string\" && /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2}(\\.\\d+)?)?(Z|[+-]\\d{2}:?\\d{2})$/.test(v.trim())) d = new Date(v.trim());\n  return d && !Number.isNaN(d.getTime()) ? d.toISOString() : null;\n};\n// Decimal with at most two places, never rounded (D-010-5).\nconst decimal = (v) => {\n  const s = typeof v === \"number\" && Number.isFinite(v) ? String(v) : typeof v === \"string\" ? v.trim() : \"\";\n  return /^\\d{1,12}(\\.\\d{1,2})?$/.test(s) ? s : null;\n};\n// A field by name or dotted path (`user.registration_date`), for the date fields of «Configuración» (P-06/P-07).\nconst pick = (src, path) => (typeof path === \"string\" && path ? path.split(\".\").reduce((o, k) => (o && typeof o === \"object\" ? o[k] : undefined), src) : undefined);\nconst envelope = (eventType, data) => ({ schema_version: \"1\", event_type: eventType, occurred_at: new Date().toISOString(), source: \"n8n\", data });\nconst compact = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== null && v !== undefined));\n// An account id of the allowlist: a non-empty string (trimmed) or a non-negative safe integer; anything else is null.\nconst accountId = (v) => (typeof v === \"number\" ? (Number.isSafeInteger(v) && v >= 0 ? String(v) : null) : typeof v === \"string\" ? id(v) : null);\n// Switch and account gate of «Configuración» (Sprint 014, fail-closed): rollback and gradual rollout happen here, never\n// by editing upstream workflows again. Anything but `enabled: true` is \"disabled\". Only an account explicitly listed in\n// `allowed_user_ids` passes: an empty list denies all, and a list that is not an array or holds an invalid entry\n// denies all too (\"skipped\"). Returns the reason not to send, or null.\nconst gate = (config, userId) => {\n  if (config.enabled !== true) return \"disabled\";\n  const list = config.allowed_user_ids;\n  if (!Array.isArray(list) || list.length === 0) return \"skipped\";\n  const allowed = list.map(accountId);\n  if (allowed.includes(null)) return \"skipped\";\n  const account = typeof userId === \"string\" ? id(userId) : null;\n  return account && allowed.includes(account) ? null : \"skipped\";\n};\n\n// «Armar evento» of CRM - Signup → CRM: the source signup item → body of POST /api/webhooks/signup (contratos §2).\n// Allowlist only: utm_*, ip, useragent, fb, affil and any other field stay in n8n (D-010-2).\nconst config = $(\"Configuración\").first().json;\nconst src = origin($(\"When Executed by Another Workflow\").first().json);\n\nconst externalAccountId = id(src.user_id ?? src.external_account_id);\n// Checked before validating: a gated account is skipped, not failed, even when the source event lacks the date.\nconst skipped = gate(config, externalAccountId);\nif (skipped) return [{ json: { skipped } }];\n// S-2: a sandbox signup is a test of the source and the CRM has no sandbox rule for signups: never sent.\nif (flag(src.sandbox) === true) return [{ json: { skipped: \"sandbox\" } }];\nconst signedUpAt = instant(pick(src, config.signed_up_at_field));\nif (!externalAccountId) missing.push(\"user_id\");\nif (!signedUpAt) missing.push(config.signed_up_at_field);\nif (missing.length) fail(missing);\n\nconst data = compact({\n  external_account_id: externalAccountId,\n  signed_up_at: signedUpAt,\n  name: text(src.fullname ?? src.name),\n  email: text(src.email, 320),\n  phone: text(src.phone, 40),\n  company: text(src.company),\n  sandbox: flag(src.sandbox),\n});\n\nreturn [{ json: { event: envelope(\"signup\", data) } }];\n"
+      },
+      "id": "7b2e0c4a-51a1-4d10-8e10-000000000004",
+      "name": "Armar evento",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "7b2e0c4a-51a1-4d10-8e10-000000000009",
+              "leftValue": "={{ !$json.skipped }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "7b2e0c4a-51a1-4d10-8e10-000000000007",
+      "name": "¿Enviar?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        672,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Configuración').first().json.crm_webhook_url }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.event) }}",
+        "options": {
+          "timeout": 90000
+        }
+      },
+      "id": "7b2e0c4a-51a1-4d10-8e10-000000000005",
+      "name": "Mini CRM: enviar evento",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        896,
+        240
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "jsCode": "// CRM status and ids only, no contact data (D-010-9).\nreturn [{ json: { status: $json.status ?? null, reason: $json.reason ?? null, event: $json.event ?? null, contact: $json.contact ?? null, opportunity: $json.opportunity ?? null, sale: $json.sale ?? null, attribution: $json.attribution ?? null } }];\n"
+      },
+      "id": "7b2e0c4a-51a1-4d10-8e10-000000000006",
+      "name": "Resultado",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Nothing was sent to the CRM: disabled, outside the account gate (sprint-014.md §6) or a sandbox signup.\nreturn [{ json: { status: $json.skipped } }];\n"
+      },
+      "id": "7b2e0c4a-51a1-4d10-8e10-000000000008",
+      "name": "Sin envío",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        896,
+        400
+      ]
+    }
+  ],
+  "connections": {
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Configuración",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Configuración": {
+      "main": [
+        [
+          {
+            "node": "Armar evento",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Armar evento": {
+      "main": [
+        [
+          {
+            "node": "¿Enviar?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Enviar?": {
+      "main": [
+        [
+          {
+            "node": "Mini CRM: enviar evento",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Sin envío",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mini CRM: enviar evento": {
+      "main": [
+        [
+          {
+            "node": "Resultado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner",
+    "saveDataSuccessExecution": "none"
+  },
+  "tags": []
+}

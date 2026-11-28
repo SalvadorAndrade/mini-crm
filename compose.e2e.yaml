@@ -1,0 +1,10 @@
+# Test-only override for scripts/auth-e2e.sh docker: the app reaches the local Supabase stack (`supabase start`) on the host.
+services:
+  app:
+    environment:
+      DATABASE_URL: ${DATABASE_URL}
+      SUPABASE_URL: ${SUPABASE_URL}
+      SUPABASE_PUBLISHABLE_KEY: ${SUPABASE_PUBLISHABLE_KEY}
+      APP_URL: ${APP_URL}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"

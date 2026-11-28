@@ -1,0 +1,106 @@
+# Local / alternative deployment (ADR-001, sprint-013.md). Passwords have no default: Compose stops if one is missing, and
+# the db image refuses short, placeholder or shared ones (docker/db/check-env.sh). Set them in .env (never versioned):
+# see .env.example and docs/operations/servidor-docker.md. The smoke scripts generate throwaway ones per run.
+# Roles (D-6): the bootstrap superuser only initialises the volume; crm_owner runs migrations and grants; the app runs as
+# crm_app with least privilege (docker/db/init/10-roles.sh, docker/db/app-grants.sql).
+name: mini-crm
+
+x-db-url: &owner-url postgres://crm_owner:${CRM_OWNER_PASSWORD:?set CRM_OWNER_PASSWORD in .env (see .env.example)}@db:5432/${POSTGRES_DB:-crm}
+x-app-db-url: &app-url postgres://crm_app:${CRM_APP_PASSWORD:?set CRM_APP_PASSWORD in .env (see .env.example)}@db:5432/${POSTGRES_DB:-crm}
+
+services:
+  db:
+    # postgres:17-alpine + docker/db/init (roles created on the first start of an empty volume).
+    build: docker/db
+    image: mini-crm-db:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env (see .env.example)}
+      POSTGRES_DB: ${POSTGRES_DB:-crm}
+      CRM_OWNER_PASSWORD: ${CRM_OWNER_PASSWORD:?set CRM_OWNER_PASSWORD in .env (see .env.example)}
+      CRM_APP_PASSWORD: ${CRM_APP_PASSWORD:?set CRM_APP_PASSWORD in .env (see .env.example)}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    # No published port: reachable only from the other services (and `docker compose exec`).
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  migrate:
+    build:
+      context: .
+      target: migrate
+    # Migrations, then the grants of crm_app (idempotent). Run explicitly before starting a new version of the app.
+    command: ["sh", "-c", "node scripts/migrate.mjs && node scripts/apply-grants.mjs"]
+    environment:
+      DATABASE_URL: *owner-url
+    depends_on:
+      db:
+        condition: service_healthy
+    profiles: ["tools"]
+
+  app:
+    build: &app-build
+      context: .
+      target: runtime
+      args:
+        APP_VERSION: ${APP_VERSION:-dev}
+    # One local tag per version: rolling back is starting the previous tag (servidor-docker.md).
+    image: mini-crm:${APP_VERSION:-dev}
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: *app-url
+      DB_PREPARE: ${DB_PREPARE:-true}
+      DB_POOL_MAX: ${DB_POOL_MAX:-5}
+      DB_CONNECT_TIMEOUT_S: ${DB_CONNECT_TIMEOUT_S:-10}
+      # Supabase Auth (DC-05 rev. 2): project URL and publishable key only; the service_role/secret key is never used.
+      # Sessions use Secure cookies: serve the app over HTTPS (or http://localhost for local testing).
+      SUPABASE_URL: ${SUPABASE_URL:-}
+      SUPABASE_PUBLISHABLE_KEY: ${SUPABASE_PUBLISHABLE_KEY:-}
+      # Public origin of this app; email links return to ${APP_URL}/auth/confirm (also listed in Supabase Redirect URLs).
+      APP_URL: ${APP_URL:-}
+      # Bearer tokens of the webhooks, one per source (contratos §0): random, ≥ 32 bytes; empty disables the endpoint (503).
+      CRM_WEBHOOK_SECRET_CRISP: ${CRM_WEBHOOK_SECRET_CRISP:-}
+      CRM_WEBHOOK_SECRET_SIGNUP: ${CRM_WEBHOOK_SECRET_SIGNUP:-}
+      CRM_WEBHOOK_SECRET_PURCHASE: ${CRM_WEBHOOK_SECRET_PURCHASE:-}
+    # Loopback only by default: on a server a reverse proxy with TLS is the only public entry (servidor-docker.md).
+    ports:
+      - "${APP_BIND:-127.0.0.1}:${APP_PORT:-3000}:3000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # Transaction-mode pooler for local testing only (D-001-4). It reproduces the mode, not Supabase's Supavisor service.
+  pgbouncer:
+    image: edoburu/pgbouncer:v1.25.2-p0
+    environment:
+      DB_HOST: db
+      DB_PORT: "5432"
+      DB_NAME: ${POSTGRES_DB:-crm}
+      DB_USER: crm_app
+      DB_PASSWORD: ${CRM_APP_PASSWORD:?set CRM_APP_PASSWORD in .env (see .env.example)}
+      AUTH_TYPE: scram-sha-256
+      POOL_MODE: transaction
+      MAX_PREPARED_STATEMENTS: "0"
+    depends_on:
+      db:
+        condition: service_healthy
+    profiles: ["pooler"]
+
+  app-pooler:
+    build: *app-build
+    environment:
+      DATABASE_URL: postgres://crm_app:${CRM_APP_PASSWORD:?set CRM_APP_PASSWORD in .env (see .env.example)}@pgbouncer:5432/${POSTGRES_DB:-crm}
+      DB_PREPARE: "false"
+      DB_POOL_MAX: "1"
+    ports:
+      - "127.0.0.1:${POOLER_APP_PORT:-3001}:3000"
+    depends_on:
+      - pgbouncer
+    profiles: ["pooler"]
+
+volumes:
+  db-data:

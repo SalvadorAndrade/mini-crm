@@ -1,0 +1,184 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/SalvadorAndrade/mini-crm/integrations/n8n/schemas/crisp-crm-event.v1.schema.json",
+  "title": "Datos CRM → Mini CRM (POST /api/webhooks/crisp), schema_version 1",
+  "description": "Body that the workflow «Datos CRM» (crisp-plugin-workflow) sends to the Mini CRM. Source of truth: src/integrations/crisp-payload.ts and crisp-insights.ts; contract: docs/specs/03-contratos-integracion.md §1 and docs/integrations/source-system-api-catalog.md §6. Authentication: header Authorization: Bearer <CRM_WEBHOOK_SECRET_CRISP> (n8n credential «CRM - Webhook Crisp (evaluación)»). Unknown fields are ignored by the CRM and never stored.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "event_type",
+    "occurred_at",
+    "source",
+    "data"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1"
+    },
+    "event_type": {
+      "const": "crisp.crm_info"
+    },
+    "event_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 1,
+      "maxLength": 200,
+      "description": "Optional. The n8n execution id is a good value: a retry of the same execution keeps it."
+    },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "ISO-8601 with zone (Z or ±hh:mm): moment of the button press."
+    },
+    "source": {
+      "const": "n8n"
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "crisp",
+        "enrichment"
+      ],
+      "properties": {
+        "crisp": {
+          "type": "object",
+          "required": [
+            "session_id"
+          ],
+          "properties": {
+            "session_id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "website_id": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        },
+        "operator": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "email": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Agent who pressed the button; assigns the owner if it is an active CRM user."
+            }
+          }
+        },
+        "contact": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 200
+            },
+            "email": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Malformed values are dropped by the CRM (ignored_fields), never block the event."
+            },
+            "phone": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "10 digits (Mexico) or E.164."
+            },
+            "company": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 200
+            }
+          }
+        },
+        "enrichment": {
+          "type": "object",
+          "required": [
+            "status"
+          ],
+          "properties": {
+            "status": {
+              "enum": [
+                "found",
+                "not_found",
+                "error",
+                "skipped"
+              ],
+              "description": "«skipped» while source-system API reads are not authorized (P-05)."
+            },
+            "external_account_id": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Only kept when status = found."
+            }
+          }
+        },
+        "insights": {
+          "description": "Optional output of OpenAI (openai-insights.schema.json), validated again by the CRM; an invalid block is ignored whole and never blocks the opportunity.",
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "openai-insights.schema.json"
+            }
+          ]
+        },
+        "processing": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "Optional diagnostics of the n8n side (D-005-12), stored in integration_events.payload_minimized. Statuses only.",
+          "properties": {
+            "insights_status": {
+              "enum": [
+                "ok",
+                "skipped",
+                "error",
+                "invalid"
+              ]
+            },
+            "crisp_errors": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "meta",
+                  "messages"
+                ]
+              }
+            }
+          },
+          "required": [
+            "insights_status"
+          ]
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,3 @@
+ALTER TABLE "opportunities" ADD COLUMN "crisp_website_id" text;--> statement-breakpoint
+ALTER TABLE "opportunities" ADD COLUMN "crisp_insights" jsonb;--> statement-breakpoint
+ALTER TABLE "opportunities" ADD CONSTRAINT "opportunities_crisp_snapshot_check" CHECK (("opportunities"."crisp_website_id" is null or ("opportunities"."source" = 'crisp' and char_length("opportunities"."crisp_website_id") between 1 and 200)) and ("opportunities"."crisp_insights" is null or ("opportunities"."source" = 'crisp' and jsonb_typeof("opportunities"."crisp_insights") = 'object' and pg_column_size("opportunities"."crisp_insights") <= 16384)));

@@ -1,0 +1,61 @@
+@import "tailwindcss";
+
+/* Tokens from docs/architecture/design-system.md §1. Tailwind's default palette is removed so only these colours exist. */
+@theme {
+  --color-*: initial;
+  --color-brand: #1aa5fc;
+  --color-brand-hover: #0c83d0;
+  --color-brand-deep: #14477e;
+  --color-ink: #1e293b;
+  --color-ink-strong: #0f172a;
+  --color-muted: #64748b;
+  --color-line: #e2e8f0;
+  --color-page: #f8fafc;
+  --color-surface: #ffffff;
+  --color-success: #10b981;
+  --color-error: #ef4444;
+  --color-warning: #f59e0b;
+  --color-info: #3b82f6;
+
+  --radius-control: 8px;
+
+  /* Sprint 014, T11 (Salvador, 2026-11-17): the only elevation, for first-level content surfaces (cards, panels, tables,
+     form boxes). Tailwind's default shadows are removed so no other value can be used. */
+  --shadow-*: initial;
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 12px rgba(15, 23, 42, 0.07);
+}
+
+/*
+ * Typography: the project's documented font stacks. next/font (src/app/layout.tsx) registers the self-hosted faces under the
+ * family names "Inter" and "Outfit", so these names resolve to the files served by the app; Poppins, JetBrains Mono
+ * and the system fonts are only fallbacks and are never downloaded.
+ */
+:root {
+  --app-font-display: "Outfit", "Poppins", sans-serif;
+  --app-font-body: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --app-font-mono: "JetBrains Mono", "SFMono-Regular", Menlo, monospace;
+}
+
+/* Tailwind 4 utilities: font-display (headings, titles), font-sans (text, forms, tables, navigation), font-mono. */
+@theme inline {
+  --font-display: var(--app-font-display);
+  --font-sans: var(--app-font-body);
+  --font-mono: var(--app-font-mono);
+}
+
+@layer base {
+  body {
+    @apply bg-page font-sans text-base text-ink antialiased;
+  }
+
+  h1,
+  h2,
+  h3 {
+    @apply font-display text-ink-strong;
+  }
+
+  /* D-002-8: focus ring in brand deep (9.4:1 on white); brand primary fails 3:1. */
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-brand-deep;
+  }
+}

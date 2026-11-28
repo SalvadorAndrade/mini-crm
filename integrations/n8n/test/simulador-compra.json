@@ -1,0 +1,120 @@
+{
+  "name": "CRM - Pruebas | Simulador Compra",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "### CRM - Pruebas | Simulador Compra (solo pruebas; versionado en integrations/n8n/test/)\nEnvía un elemento sintético por escenario a «CRM - Compra → CRM» con *Execute Sub-workflow*, uno por uno; «Resumen» compara el estado esperado con el obtenido. Antes de ejecutarlo: en «Ejecutar CRM - Compra → CRM» sustituye `REEMPLAZAR_CON_EL_ID_DE_CRM_COMPRA` por el ID del workflow importado. Nunca lo conectes a eventos reales ni pegues datos reales.",
+        "height": 220,
+        "width": 520,
+        "color": 3
+      },
+      "id": "7b2e0c4a-5ac0-4d10-8e10-000000000001",
+      "name": "Nota: simulador",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "7b2e0c4a-5ac0-4d10-8e10-000000000002",
+      "name": "Ejecutar prueba",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// «Datos sintéticos» of CRM - Pruebas | Simulador Compra: one item per scenario, shaped like compra-exitosa of the source purchase workflow\n// (input contract of CRM - Compra → CRM, README §6.1) plus `_simulador` (scenario and expected status), which W3 ignores\n// and «Resumen» compares with what W3 answered. Like the source purchase workflow, no currency (the CRM assigns MXN). Synthetic only.\n// The account is derived from the run date in Mexico City (syn-n8n-<YYYYMMDD>, sprint-013.md D-5), the same as in the\n// signup simulator, so a purchase on the day of the signup reuses its contact. ACCOUNT_SUFFIX must match the signup\n// simulator's (empty by default). New sale ids on every run.\nconst ACCOUNT_SUFFIX = \"\";\n\nconst day = new Intl.DateTimeFormat(\"en-CA\", { timeZone: \"America/Mexico_City\" }).format(new Date()).replaceAll(\"-\", \"\");\nif (!/^[a-z0-9]{0,8}$/.test(ACCOUNT_SUFFIX)) throw new Error(\"ACCOUNT_SUFFIX: use a-z and 0-9 only, up to 8 characters\");\nconst ACCOUNT = `syn-n8n-${day}${ACCOUNT_SUFFIX ? `-${ACCOUNT_SUFFIX}` : \"\"}`;\nconst UNAUTHORIZED = \"syn-n8n-no-autorizada\";\nconst SALE = `syn-n8n-venta-${Date.now()}`;\nconst NOW = new Date().toISOString(); // one instant, so the duplicate repeats scenario 1 exactly\n\n// as in the source purchase workflow sends it (sendWebhookSale and the shared examples), plus the purchase date the source does not send today\n// (P-07): here only, never in W3. Credits are sale=Outbound/Credits, subscriptions sale=Inbound/Suscriptions.\nconst purchase = (id, extra = {}) => ({\n  saleId: `${SALE}-${id}`,\n  ticket: `syn-ticket-${id}`, // dropped by W3 (minimization), like paymentMethod, subtotal, tax and the rest of user\n  sale: \"Outbound\",\n  category: \"Credits\",\n  itemsProduct: [{ name: \"[syn] Paquete de créditos\", category: \"Credits\", quantity: 1 }],\n  subtotal: \"1293.10\",\n  tax: \"206.90\",\n  discount: \"0.00\",\n  total: \"1500.00\",\n  paymentMethod: \"syn-card\",\n  isAutocharge: false,\n  suspiciousSale: false,\n  manualReviewSale: false,\n  success: true,\n  sandbox: false,\n  occurred_at: NOW,\n  user: { id: ACCOUNT, email: `${ACCOUNT}@example.test`, name: \"[syn] Alta simulada n8n\" },\n  ...extra,\n});\nconst subscription = { sale: \"Inbound\", category: \"Suscriptions\", itemsProduct: [{ name: \"[syn] Suscripción\", category: \"Suscriptions\", quantity: 1 }] };\nconst scenario = (escenario, esperado, item) => ({ json: { ...item, _simulador: { escenario, esperado } } });\n\nreturn [\n  scenario(\"1. Compra de créditos\", \"processed\", purchase(\"creditos\")),\n  scenario(\"2. Compra de suscripción\", \"processed\", purchase(\"suscripcion\", subscription)),\n  scenario(\"3. Recarga automática exitosa\", \"processed\", purchase(\"autocharge\", { isAutocharge: true, paymentMethod: \"syn-autocharge\" })),\n  scenario(\"4. Compra sospechosa\", \"processed\", purchase(\"sospechosa\", { suspiciousSale: true })),\n  scenario(\"5. Compra con revisión manual\", \"processed\", purchase(\"revision\", { manualReviewSale: true })),\n  scenario(\"6. Evento duplicado (repite el 1)\", \"duplicate\", purchase(\"creditos\")),\n  scenario(\"7. Compra sin fecha efectiva\", \"needs_review\", purchase(\"sin-fecha\", { occurred_at: undefined })),\n  scenario(\"8. Cuenta no autorizada\", \"skipped\", purchase(\"no-autorizada\", { user: { id: UNAUTHORIZED, email: `${UNAUTHORIZED}@example.test` } })),\n  scenario(\"9. Evento sandbox\", \"ignored\", purchase(\"sandbox\", { sandbox: true })),\n];\n"
+      },
+      "id": "7b2e0c4a-5ac0-4d10-8e10-000000000003",
+      "name": "Datos sintéticos",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_IMPORTED_CRM_PURCHASE_WORKFLOW_ID",
+          "mode": "id"
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "7b2e0c4a-5ac0-4d10-8e10-000000000004",
+      "name": "Ejecutar CRM - Compra → CRM",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        448,
+        320
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// One row per scenario: expected vs obtained status, without contact data.\nconst sent = $(\"Datos sintéticos\").all();\nreturn $input.all().map((item, i) => {\n  const { escenario = null, esperado = null } = sent[i]?.json._simulador ?? {};\n  const out = item.json;\n  const obtenido = out.status ?? (out.error ? \"error\" : null);\n  return { json: { escenario, esperado, obtenido, ok: obtenido === esperado, reason: out.reason ?? null, attribution: out.attribution ?? null, error: out.error ? String(out.error).slice(0, 200) : null } };\n});\n"
+      },
+      "id": "7b2e0c4a-5ac0-4d10-8e10-000000000005",
+      "name": "Resumen",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        320
+      ]
+    }
+  ],
+  "connections": {
+    "Ejecutar prueba": {
+      "main": [
+        [
+          {
+            "node": "Datos sintéticos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Datos sintéticos": {
+      "main": [
+        [
+          {
+            "node": "Ejecutar CRM - Compra → CRM",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ejecutar CRM - Compra → CRM": {
+      "main": [
+        [
+          {
+            "node": "Resumen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": []
+}

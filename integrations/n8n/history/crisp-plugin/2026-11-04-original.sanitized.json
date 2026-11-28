@@ -1,0 +1,65 @@
+{
+  "name": "CRISP - Plugin - CRM Info",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Crisp conversation → Mini CRM",
+        "height": 80,
+        "width": 1072
+      },
+      "id": "73cd55a0-022e-46c6-bb9d-c511f1eef3e4",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        352,
+        160
+      ],
+      "typeVersion": 1
+    },
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "session_id"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        784,
+        480
+      ],
+      "id": "16e8078b-3f5e-455c-bfa4-b2c3097dc165",
+      "name": "When Executed by Another Workflow"
+    }
+  ],
+  "connections": {
+    "When Executed by Another Workflow": {
+      "main": [
+        []
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false,
+    "timeSavedMode": "fixed",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "nodeGroups": [],
+  "tags": [
+    {
+      "updatedAt": "2024-05-19T19:01:28.329Z",
+      "createdAt": "2024-05-19T19:01:28.329Z",
+      "name": "crisp"
+    }
+  ]
+}

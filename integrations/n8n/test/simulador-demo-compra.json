@@ -1,0 +1,120 @@
+{
+  "name": "CRM - Pruebas | Demo Compra",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "### CRM - Pruebas | Demo Compra (solo pruebas; versionado en integrations/n8n/test/)\nDemostración integral (README §6.4): envía UN evento sintético, configurado con `ENSAYO_KEY`, el mismo que en Demo Signup: créditos por 1500.00 con un `saleId` nuevo en cada ejecución a «CRM - Compra → CRM» con *Execute Sub-workflow*, uno por uno; «Resumen» compara el estado esperado con el obtenido. Antes de ejecutarlo: en «Ejecutar CRM - Compra → CRM» sustituye `REEMPLAZAR_CON_EL_ID_DE_CRM_COMPRA` por el ID del workflow importado. Nunca lo conectes a eventos reales ni pegues datos reales.",
+        "height": 220,
+        "width": 520,
+        "color": 3
+      },
+      "id": "7b2e0c4a-5ad2-4d10-8e10-000000000001",
+      "name": "Nota: simulador",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "7b2e0c4a-5ad2-4d10-8e10-000000000002",
+      "name": "Ejecutar prueba",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// «Datos sintéticos» of CRM - Pruebas | Demo Compra: ONE successful purchase for the end-to-end demo (README §6.4), shaped\n// like compra-exitosa of the source purchase workflow (input contract of CRM - Compra → CRM, README §6.1) plus `_simulador`, which W3 ignores.\n// Credits for 1500.00 without currency, Like the source purchase workflow: the CRM assigns MXN (D-014-14). A new saleId on every run, so each\n// run is another synthetic sale, never a duplicate. Run it after Demo Signup, with the SAME ENSAYO_KEY: the purchase\n// finds the contact by its account (syn-n8n-<ENSAYO_KEY>) and DC-12 attributes it to the Crisp opportunity. No email\n// is sent: the account alone identifies the contact, so no identifier of another contact can cause a conflict.\nconst ENSAYO_KEY = \"REEMPLAZAR\";\n\nif (!/^\\d{8}-[a-z0-9]{1,16}$/.test(ENSAYO_KEY)) throw new Error(\"ENSAYO_KEY: use <AAAAMMDD>-<etiqueta> (a-z, 0-9, hasta 16)\");\nconst ACCOUNT = `syn-n8n-${ENSAYO_KEY}`;\n\nconst item = {\n  saleId: `syn-n8n-venta-${Date.now()}-demo`,\n  sale: \"Outbound\",\n  category: \"Credits\",\n  itemsProduct: [{ name: \"[syn] Paquete de créditos\", category: \"Credits\", quantity: 1 }],\n  total: \"1500.00\",\n  isAutocharge: false,\n  suspiciousSale: false,\n  manualReviewSale: false,\n  success: true,\n  sandbox: false,\n  occurred_at: new Date().toISOString(), // explicit purchase instant: here only, never in W3 (P-07)\n  user: { id: ACCOUNT },\n};\n\n// The demo only succeeds when the purchase wins the Crisp opportunity: «Resumen» checks the attribution too.\nreturn [{ json: { ...item, _simulador: { escenario: \"Demo: compra de créditos\", esperado: \"processed\", attribution_esperada: \"won\" } } }];\n"
+      },
+      "id": "7b2e0c4a-5ad2-4d10-8e10-000000000003",
+      "name": "Datos sintéticos",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_IMPORTED_CRM_PURCHASE_WORKFLOW_ID",
+          "mode": "id"
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "7b2e0c4a-5ad2-4d10-8e10-000000000004",
+      "name": "Ejecutar CRM - Compra → CRM",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        448,
+        320
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// One row: expected vs obtained status AND attribution, without contact data. ok only when both match.\nconst HINTS = {\n  none: \"la compra se registró pero no se atribuyó: el contacto de la cuenta no tiene una oportunidad elegible (creada antes de la compra y sin otra compra atribuida); revisa que el alta haya vinculado el contacto de Crisp\",\n  pending_review: \"la compra quedó en revisión y no se atribuye hasta que un admin la confirme\",\n};\nconst sent = $(\"Datos sintéticos\").all();\nreturn $input.all().map((item, i) => {\n  const { escenario = null, esperado = null, attribution_esperada = null } = sent[i]?.json._simulador ?? {};\n  const out = item.json;\n  const obtenido = out.status ?? (out.error ? \"error\" : null);\n  const attribution = out.attribution ?? null;\n  const statusOk = obtenido === esperado;\n  const attributionOk = attribution === attribution_esperada;\n  let discrepancia = null;\n  if (!statusOk) discrepancia = `estado ${obtenido ?? \"sin respuesta\"}, se esperaba ${esperado}`;\n  else if (!attributionOk) discrepancia = `atribución ${attribution ?? \"ausente\"}, se esperaba ${attribution_esperada}${HINTS[attribution] ? `: ${HINTS[attribution]}` : \"\"}`;\n  return { json: { escenario, esperado, obtenido, attribution_esperada, attribution, ok: statusOk && attributionOk, discrepancia, reason: out.reason ?? null, error: out.error ? String(out.error).slice(0, 200) : null } };\n});\n"
+      },
+      "id": "7b2e0c4a-5ad2-4d10-8e10-000000000005",
+      "name": "Resumen",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        320
+      ]
+    }
+  ],
+  "connections": {
+    "Ejecutar prueba": {
+      "main": [
+        [
+          {
+            "node": "Datos sintéticos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Datos sintéticos": {
+      "main": [
+        [
+          {
+            "node": "Ejecutar CRM - Compra → CRM",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ejecutar CRM - Compra → CRM": {
+      "main": [
+        [
+          {
+            "node": "Resumen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": []
+}
